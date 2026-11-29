@@ -58,8 +58,10 @@ test('parametros_da_reconciliacao_declarados_e_lidos', () => {
 
 test('jobs_da_reconciliacao_estao_ligados', () => {
   const app = ler('app.js');
-  assert.match(app, /startIntegrationReconcileJob\(\)/);
-  assert.match(app, /startIntegrationDispatchOrphanJob\(\)/);
+  // Aceita tanto a chamada direta `startIntegrationReconcileJob()` quanto o agendamento escalonado
+  // `agendar(startIntegrationReconcileJob)` (refator do stagger de jobs no M9): em ambos o job é ligado.
+  assert.match(app, /startIntegrationReconcileJob\(?\)/);
+  assert.match(app, /startIntegrationDispatchOrphanJob\(?\)/);
   assert.match(ler('src/engines/jobs/integrationReconcileJob.js'), /integration\.unknown\.reconcile_job_interval_s/);
 });
 

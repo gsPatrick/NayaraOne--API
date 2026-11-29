@@ -53,6 +53,12 @@ module.exports = (sequelize) => {
         allowNull: true,
         field: 'address_id',
       },
+      // Marco 10: vínculo opcional ao condomínio (preserva o idt_condominium do legado msys).
+      condominiumId: {
+        type: DataTypes.UUID,
+        allowNull: true,
+        field: 'condominium_id',
+      },
       registryNumber: {
         type: DataTypes.STRING(100),
         allowNull: true,

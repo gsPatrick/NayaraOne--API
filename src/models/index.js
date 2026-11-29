@@ -49,6 +49,10 @@ const modelDefiners = {
   PropertyMedia: require('./PropertyMedia'),
   PropertyDocument: require('./PropertyDocument'),
   PropertyInternalOccurrence: require('./PropertyInternalOccurrence'),
+  Condominium: require('./Condominium'),
+  CondominiumTower: require('./CondominiumTower'),
+  CondominiumCharacteristic: require('./CondominiumCharacteristic'),
+  CondominiumPhoto: require('./CondominiumPhoto'),
   Opportunity: require('./Opportunity'),
   PropertyRadar: require('./PropertyRadar'),
   RadarMatch: require('./RadarMatch'),
@@ -394,6 +398,15 @@ require('./timestampAliases').defineTimestampAliases(sequelize);
   db.Property.hasMany(db.PropertyDocument, { foreignKey: 'property_id', as: 'documents', constraints: false });
   db.Property.hasMany(db.PropertyInternalOccurrence, { foreignKey: 'property_id', as: 'internalOccurrences', constraints: false });
   db.PropertyOffer.hasMany(db.PropertyPriceHistory, { foreignKey: 'offer_id', as: 'priceHistory', constraints: false });
+  // --- Condomínio (Marco 10) ---
+  db.Property.belongsTo(db.Condominium, { foreignKey: 'condominium_id', as: 'condominium', constraints: false });
+  db.Condominium.hasMany(db.Property, { foreignKey: 'condominium_id', as: 'properties', constraints: false });
+  db.CondominiumTower.belongsTo(db.Condominium, { foreignKey: 'condominium_id', as: 'condominium', constraints: false });
+  db.CondominiumCharacteristic.belongsTo(db.Condominium, { foreignKey: 'condominium_id', as: 'condominium', constraints: false });
+  db.CondominiumPhoto.belongsTo(db.Condominium, { foreignKey: 'condominium_id', as: 'condominium', constraints: false });
+  db.Condominium.hasMany(db.CondominiumTower, { foreignKey: 'condominium_id', as: 'towers', constraints: false });
+  db.Condominium.hasMany(db.CondominiumCharacteristic, { foreignKey: 'condominium_id', as: 'characteristics', constraints: false });
+  db.Condominium.hasMany(db.CondominiumPhoto, { foreignKey: 'condominium_id', as: 'photos', constraints: false });
   db.Opportunity.hasMany(db.Visit, { foreignKey: 'opportunity_id', as: 'visits', constraints: false });
   db.Opportunity.hasMany(db.Message, { foreignKey: 'opportunity_id', as: 'messages', constraints: false });
   db.Opportunity.hasMany(db.PropertyRadar, { foreignKey: 'opportunity_id', as: 'radars', constraints: false });
