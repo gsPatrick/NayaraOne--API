@@ -177,14 +177,37 @@ async function createProperty(payload, actorUserId, transaction, tenant) {
 // (ver propertyInternalOccurrences.service.js).
 // O preço mínimo confidencial das ofertas só vem para quem tem properties:internal (M3-07, DI-M3IM-4): o escopo padrão de
 // PropertyOffer o exclui, inclusive dentro do include.
-function propertyInclude({ revealConfidential = false } = {}) {
-  return [
-    { model: PropertyOwner, as: 'owners' },
-    { model: revealConfidential ? PropertyOffer.scope('withConfidentialPrice') : PropertyOffer, as: 'offers' },
+// PERF: `separate` manda o Sequelize buscar cada hasMany (donos, ofertas, mídias, documentos) em
+// uma consulta batelada por property_id, em vez de um JOIN cartesiano que, com ~15 mil mídias,
+// inflava a listagem e travava a hidratação. Mesmo dado, só muda a forma de buscar. Em `getProperty`
+// (um imóvel) não há ganho relevante, então fica sem `separate` para preservar o comportamento.
+// PERF: no modo `lean` (usado pelo painel e pelo CRM, que só precisam de agregados, ofertas e
+// endereço) as mídias e os documentos — os dois relacionamentos mais pesados, com ~15 mil linhas
+// de mídia no total — ficam de fora da carga. Some o grosso do payload sem perder nada que essas
+// telas realmente mostram. As telas que montam a galeria/documentação (ficha do imóvel) não usam
+// lean e continuam recebendo tudo.
+function propertyInclude({ revealConfidential = false, separate = false, lean = false } = {}) {
+  const include = [
+    { model: PropertyOwner, as: 'owners', ...(separate ? { separate: true } : {}) },
+    { model: revealConfidential ? PropertyOffer.scope('withConfidentialPrice') : PropertyOffer, as: 'offers', ...(separate ? { separate: true } : {}) },
     { model: PropertyAddress, as: 'address' },
-    { model: PropertyMedia, as: 'media' },
-    { model: PropertyDocument, as: 'documents' },
   ];
+  if (!lean) {
+    include.push({ model: PropertyMedia, as: 'media', ...(separate ? { separate: true } : {}) });
+    include.push({ model: PropertyDocument, as: 'documents', ...(separate ? { separate: true } : {}) });
+  }
+  return include;
+}
+
+function parsePropertyPageParams(filters = {}) {
+  const limit = Number.parseInt(filters.limit, 10);
+  if (!Number.isFinite(limit) || limit <= 0) return null; // sem paginação: devolve tudo (retrocompatível)
+  const safeLimit = Math.min(limit, 200);
+  const page = Math.max(1, Number.parseInt(filters.page, 10) || 1);
+  const offset = Number.isFinite(Number.parseInt(filters.offset, 10))
+    ? Math.max(0, Number.parseInt(filters.offset, 10))
+    : (page - 1) * safeLimit;
+  return { limit: safeLimit, offset, page };
 }
 
 async function listProperties(transaction, filters = {}, options = {}) {
@@ -192,12 +215,120 @@ async function listProperties(transaction, filters = {}, options = {}) {
   if (filters.propertyType) where.propertyType = String(filters.propertyType).toUpperCase();
   if (filters.publicationStatus) where.publicationStatus = String(filters.publicationStatus).toUpperCase();
   if (filters.availabilityStatus) where.availabilityStatus = String(filters.availabilityStatus).toUpperCase();
-  return Property.findAll({
+  if (filters.condominiumId) where.condominiumId = filters.condominiumId;
+  // Busca no servidor: por título do imóvel ou cidade (case-insensitive). Mantém a paginação
+  // significativa sem baixar todos os imóveis no front.
+  const term = typeof filters.search === 'string' ? filters.search.trim() : '';
+  if (term) {
+    const like = `%${term}%`;
+    where[Op.or] = [
+      { title: { [Op.iLike]: like } },
+      { city: { [Op.iLike]: like } },
+    ];
+  }
+  const pageParams = parsePropertyPageParams(filters);
+  const query = {
     where,
-    include: propertyInclude(options),
+    include: propertyInclude({ ...options, separate: true }),
     order: [['created_at', 'DESC']],
     transaction,
-  });
+  };
+  if (pageParams) {
+    query.limit = pageParams.limit;
+    query.offset = pageParams.offset;
+  }
+  const rows = await Property.findAll(query);
+  if (!pageParams) return rows; // retrocompatível: lista pura para quem não pagina
+  const total = await Property.count({ where, transaction });
+  return { data: rows, total, page: pageParams.page, pageSize: pageParams.limit };
+}
+
+// PERF: carga do painel e do CRM. Essas telas só precisam de agregados (contagens, valor total
+// ofertado), dos 6 mais recentes e de uma projeção compacta para o matching de radar — nunca das
+// mídias, documentos ou da hidratação de 1.515 modelos Sequelize (o que custava ~3s). Aqui é SQL
+// cru, só as colunas necessárias, com a oferta ativa resolvida por LATERAL. Roda dentro da
+// transação por-tenant (RLS aplicado). Devolve objetos planos prontos para o front montar os
+// cartões e rodar o matching. O `askingPrice` vem só da oferta ATIVA (nunca o preço confidencial).
+async function propertiesOverview(transaction) {
+  const rows = await Property.sequelize.query(
+    `SELECT p.id,
+            p.company_id           AS "companyId",
+            p.property_type        AS "propertyType",
+            p.availability_status  AS "availabilityStatus",
+            p.publication_status   AS "publicationStatus",
+            p.title,
+            p.internal_code        AS "internalCode",
+            p.area_total_m2        AS "areaTotalM2",
+            COALESCE(addr.city, p.city)   AS city,
+            COALESCE(addr.state, p.state) AS state,
+            p.created_at           AS "createdAt",
+            p.updated_at           AS "updatedAt",
+            o.asking_price         AS "askingPrice",
+            o.offer_type           AS "offerType"
+       FROM real_estate.properties p
+       LEFT JOIN real_estate.property_addresses addr ON addr.id = p.address_id
+       LEFT JOIN LATERAL (
+         SELECT po.asking_price, po.offer_type
+           FROM real_estate.property_offers po
+          WHERE po.property_id = p.id AND po.status = 'ACTIVE' AND po.deleted_at IS NULL
+          ORDER BY po.created_at DESC
+          LIMIT 1
+       ) o ON TRUE
+      WHERE p.deleted_at IS NULL
+      ORDER BY p.created_at DESC`,
+    { type: Property.sequelize.QueryTypes.SELECT, transaction }
+  );
+  // Donos (property_owners é pequeno, ~1,5 mil linhas): uma query batelada e agrupamento em memória.
+  // Algumas telas filtram imóveis por pessoa-dona (comissões, ficha da pessoa), então o overview
+  // precisa dos donos — mas nunca das mídias/documentos (o grosso do payload).
+  const ownerRows = await Property.sequelize.query(
+    `SELECT property_id AS "propertyId", person_id AS "personId", role_code AS "roleCode",
+            ownership_percent AS "ownershipPercent"
+       FROM real_estate.property_owners`,
+    { type: Property.sequelize.QueryTypes.SELECT, transaction }
+  );
+  // Foto de capa (1 por imóvel): a primeira imagem por position. property_media é grande (~15 mil),
+  // mas aqui pegamos só UMA linha por imóvel (DISTINCT ON) e só a chave de armazenamento — o painel
+  // precisa da capa para a vitrine de imóveis, sem baixar todas as mídias.
+  const coverRows = await Property.sequelize.query(
+    `SELECT DISTINCT ON (property_id) property_id AS "propertyId", storage_key AS "storageKey"
+       FROM real_estate.property_media
+      WHERE media_type = 'IMAGE' AND storage_key IS NOT NULL
+      ORDER BY property_id, position ASC NULLS LAST`,
+    { type: Property.sequelize.QueryTypes.SELECT, transaction }
+  );
+  const coverByProperty = new Map();
+  for (const c of coverRows) coverByProperty.set(c.propertyId, c.storageKey);
+
+  const ownersByProperty = new Map();
+  for (const o of ownerRows) {
+    if (!ownersByProperty.has(o.propertyId)) ownersByProperty.set(o.propertyId, []);
+    ownersByProperty.get(o.propertyId).push({
+      personId: o.personId,
+      roleCode: o.roleCode,
+      ownershipPercent: o.ownershipPercent != null ? Number(o.ownershipPercent) : null,
+    });
+  }
+  return rows.map((r) => ({
+    id: r.id,
+    companyId: r.companyId,
+    propertyType: r.propertyType,
+    availabilityStatus: r.availabilityStatus,
+    publicationStatus: r.publicationStatus,
+    title: r.title,
+    internalCode: r.internalCode,
+    areaTotalM2: r.areaTotalM2,
+    // `address` espelha a forma que o mapProperty do front espera (city/state) para o matching.
+    address: { city: r.city, state: r.state },
+    city: r.city,
+    state: r.state,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+    coverPhoto: coverByProperty.get(r.id) || null,
+    owners: ownersByProperty.get(r.id) || [],
+    // A oferta ativa some quando não há — o front já trata activeOffer null.
+    offers: r.askingPrice != null ? [{ askingPrice: Number(r.askingPrice), offerType: r.offerType, status: 'ACTIVE' }] : [],
+  }));
 }
 
 async function getProperty(id, transaction, options = {}) {
@@ -375,6 +506,7 @@ async function deleteProperty(id, actorUserId, transaction) {
 module.exports = {
   createProperty,
   listProperties,
+  propertiesOverview,
   getProperty,
   updateProperty,
   deleteProperty,

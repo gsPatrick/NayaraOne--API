@@ -49,8 +49,70 @@ function save(entry, transaction) {
   return entry.save({ transaction });
 }
 
-function list(where, transaction) {
-  return FinancialEntry.findAll({ where, order: [['due_at', 'ASC']], transaction });
+// PERF: paginação opcional. Sem `page`, devolve a lista pura como antes (retrocompatível com os
+// consumidores que ainda carregam tudo). Com `page`, devolve { rows, count } (findAndCountAll).
+function list(where, transaction, page) {
+  const base = { where, order: [['due_at', 'ASC']], transaction };
+  if (!page) return FinancialEntry.findAll(base);
+  return FinancialEntry.findAndCountAll({ ...base, limit: page.limit, offset: page.offset });
+}
+
+// PERF: agregados do painel/lista de lançamentos (total a pagar/receber pendente, vencidas,
+// quitadas) em UMA consulta com FILTER, sem trazer os ~20 mil registros para o front só para somar.
+// Roda sob a RLS da empresa (transação por-tenant). Vencida = PENDING com vencimento antes de hoje,
+// mesma regra de isEntryOverdue no front.
+async function summarize(transaction) {
+  const [row] = await sequelize.query(
+    `SELECT
+        COALESCE(SUM(amount) FILTER (WHERE nature = 'PAYABLE'   AND status = 'PENDING'), 0) AS "totalPayable",
+        COALESCE(SUM(amount) FILTER (WHERE nature = 'RECEIVABLE' AND status = 'PENDING'), 0) AS "totalReceivable",
+        COUNT(*) FILTER (WHERE status = 'PENDING' AND due_at IS NOT NULL AND due_at::date < current_date) AS "overdueCount",
+        COUNT(*) FILTER (WHERE status = 'SETTLED') AS "settledCount",
+        COUNT(*) AS "total"
+       FROM finance.financial_entries`,
+    { type: sequelize.QueryTypes.SELECT, transaction }
+  );
+  // Somas agrupadas para os gráficos da barra lateral (por status e por centro de custo), sem
+  // trazer os lançamentos. O nome do centro é resolvido no front (ele já carrega os centros).
+  const byStatus = await sequelize.query(
+    `SELECT status, COALESCE(SUM(amount), 0) AS value FROM finance.financial_entries GROUP BY status`,
+    { type: sequelize.QueryTypes.SELECT, transaction }
+  );
+  const byCostCenter = await sequelize.query(
+    `SELECT cost_center_id AS "costCenterId", COALESCE(SUM(amount), 0) AS value
+       FROM finance.financial_entries GROUP BY cost_center_id`,
+    { type: sequelize.QueryTypes.SELECT, transaction }
+  );
+  const byNature = await sequelize.query(
+    `SELECT nature, COALESCE(SUM(amount), 0) AS value FROM finance.financial_entries GROUP BY nature`,
+    { type: sequelize.QueryTypes.SELECT, transaction }
+  );
+  const byBankAccount = await sequelize.query(
+    `SELECT bank_account_id AS "bankAccountId", COALESCE(SUM(amount), 0) AS value
+       FROM finance.financial_entries GROUP BY bank_account_id`,
+    { type: sequelize.QueryTypes.SELECT, transaction }
+  );
+  // Série mensal (vencimento ou liquidação) para o gráfico "Evolução mensal" do painel.
+  const byMonth = await sequelize.query(
+    `SELECT to_char(date_trunc('month', COALESCE(settled_at, due_at)), 'YYYY-MM') AS ym,
+            COALESCE(SUM(amount), 0) AS value
+       FROM finance.financial_entries
+      WHERE COALESCE(settled_at, due_at) IS NOT NULL
+      GROUP BY 1 ORDER BY 1`,
+    { type: sequelize.QueryTypes.SELECT, transaction }
+  );
+  return {
+    totalPayable: Number(row.totalPayable) || 0,
+    totalReceivable: Number(row.totalReceivable) || 0,
+    overdueCount: Number(row.overdueCount) || 0,
+    settledCount: Number(row.settledCount) || 0,
+    total: Number(row.total) || 0,
+    byStatus: byStatus.map((r) => ({ status: r.status, value: Number(r.value) || 0 })),
+    byCostCenter: byCostCenter.map((r) => ({ costCenterId: r.costCenterId, value: Number(r.value) || 0 })),
+    byNature: byNature.map((r) => ({ nature: r.nature, value: Number(r.value) || 0 })),
+    byBankAccount: byBankAccount.map((r) => ({ bankAccountId: r.bankAccountId, value: Number(r.value) || 0 })),
+    byMonth: byMonth.map((r) => ({ ym: r.ym, value: Number(r.value) || 0 })),
+  };
 }
 
 /** Saídas ativas (devolução/compensação não estornadas nem canceladas) de uma caução de origem. */
@@ -160,6 +222,7 @@ module.exports = {
   create,
   save,
   list,
+  summarize,
   findActiveReleases,
   findOneActiveRelease,
   findEvidenceReuse,

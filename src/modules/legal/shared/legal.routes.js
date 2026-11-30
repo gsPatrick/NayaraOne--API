@@ -33,6 +33,8 @@ legalRouter.use(authMiddleware, tenantMiddleware);
 // Contracts
 legalRouter.post('/legal/contracts', requirePermission('legal:create'), require('./legal.input.schema').validarContrato, legalController.createContract);
 legalRouter.get('/legal/contracts', requirePermission('legal:read'), legalController.listContracts);
+// PERF: agregados — ANTES de '/legal/contracts/:id' para não cair na rota de detalhe.
+legalRouter.get('/legal/contracts/summary', requirePermission('legal:read'), legalController.summarizeContracts);
 legalRouter.get('/legal/contracts/:id', requirePermission('legal:read'), legalController.getContract);
 legalRouter.post('/legal/contracts/:id/transition', requirePermission('legal:approve'), requireVersionApproveWhenApproving(), confirmAction('legal.contract.terminate', { reasonField: 'reason' }), legalController.transitionContract);
 // FIX DIVERGÊNCIA (auditoria técnica da cliente, 07/10/2026): fim-de-vida do contrato (Caderno,

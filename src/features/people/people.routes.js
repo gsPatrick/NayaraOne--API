@@ -22,6 +22,10 @@ peopleRouter.get('/people/duplicates', requirePermission('people:read'), peopleC
 // Consulta de duplicidade ANTES de criar (DI-M3PE-4) e catálogo de papéis da empresa (DI-M3PE-2).
 peopleRouter.post('/people/duplicates/check', requirePermission('people:create'), personDedupController.check);
 peopleRouter.get('/people/roles-catalog', requirePermission('people:read'), personDedupController.rolesCatalog);
+// PERF: resumo e nomes por id (vêm ANTES de '/people/:id' para não serem capturados como :id).
+peopleRouter.get('/people/summary', requirePermission('people:read'), peopleController.summary);
+peopleRouter.get('/people/names', requirePermission('people:read'), peopleController.names);
+peopleRouter.get('/people/cards', requirePermission('people:read'), peopleController.cards);
 peopleRouter.get('/people/:id', requirePermission('people:read'), peopleController.getOne);
 peopleRouter.patch('/people/:id', requirePermission('people:update'), validarAtualizacaoDePessoa, peopleController.update);
 peopleRouter.delete('/people/:id', requirePermission('people:delete'), peopleController.remove);

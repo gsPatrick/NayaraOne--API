@@ -27,6 +27,7 @@ const { resolveThirdPartyLinks } = require('./third-party-funds.service');
 const { invalidateStaleOpenPaymentIntents } = require('./payment-intent-invalidation');
 const { dueDateEdit, assertOwnOpenEntryHasDueDate, assertEditKeepsRequiredFields } = require('./open-entry-guards'); // DI-BI2-6 (M4 §4 e §19)
 const { isBlank } = require('../../domain/open-entry-required');
+const { listFinancialEntries, summarizeFinancialEntries } = require('./financial-entry-queries.service'); // leitura paginada/resumo (guard:file-size)
 
 function assertPositiveAmount(amount) {
   if (!isPositiveAmount(amount)) {
@@ -177,20 +178,7 @@ async function createFinancialEntry(payload, actorUserId, transaction, options =
  * `isThirdPartyFunds` é um filtro de três estados de propósito: `true` devolve SÓ dinheiro de
  * terceiro, `false` devolve SÓ receita/despesa própria, e omitir devolve tudo.
  */
-async function listFinancialEntries(transaction, filters = {}) {
-  const where = {};
-  if (filters.status) where.status = String(filters.status).toUpperCase();
-  if (filters.nature) where.nature = String(filters.nature).toUpperCase();
-  if (filters.bankAccountId) where.bankAccountId = filters.bankAccountId;
-  if (filters.costCenterId) where.costCenterId = filters.costCenterId;
-  if (filters.chartOfAccountId) where.chartOfAccountId = filters.chartOfAccountId;
-  if (filters.isThirdPartyFunds !== undefined && filters.isThirdPartyFunds !== null && filters.isThirdPartyFunds !== '') {
-    where.isThirdPartyFunds = filters.isThirdPartyFunds === true || filters.isThirdPartyFunds === 'true';
-  }
-  if (filters.competenceMonth) where.competenceMonth = String(filters.competenceMonth).trim();
-  return entries.list(where, transaction);
-}
-
+// PERF: paginação opcional — só liga quando vem `limit` (retrocompatível: sem limit, lista pura).
 async function getFinancialEntry(id, transaction) {
   const entry = await entries.findById(id, transaction);
   if (!entry) throw AppError.notFound('Lançamento financeiro não encontrado.', 'FINANCE_ENTRY_NOT_FOUND');
@@ -384,6 +372,7 @@ async function cancelPendingFinancialEntry(id, reasonText, actorUserId, transact
 module.exports = {
   createFinancialEntry,
   listFinancialEntries,
+  summarizeFinancialEntries,
   getFinancialEntry,
   updateFinancialEntry,
   cancelPendingFinancialEntry,

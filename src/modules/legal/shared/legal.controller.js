@@ -36,10 +36,26 @@ const createContract = catchAsync(async (req, res) => {
   return success(res, { statusCode: 201, data: contract });
 });
 const listContracts = catchAsync(async (req, res) => {
-  const items = await req.withTenantTransaction((t) =>
-    contractsService.listContracts(t, { status: req.query.status, contractType: req.query.contractType, propertyId: req.query.propertyId })
+  const result = await req.withTenantTransaction((t) =>
+    contractsService.listContracts(t, {
+      status: req.query.status,
+      contractType: req.query.contractType,
+      propertyId: req.query.propertyId,
+      search: req.query.search || req.query.q,
+      // PERF: paginação opcional — só ativa quando vem `limit` (retrocompatível).
+      limit: req.query.limit,
+      page: req.query.page,
+      offset: req.query.offset,
+    })
   );
-  return success(res, { data: items });
+  if (Array.isArray(result)) return success(res, { data: result });
+  const { data, ...pagination } = result;
+  return success(res, { data, pagination });
+});
+// PERF: agregados dos contratos para as telas de Contratos, sem baixar todos os contratos.
+const summarizeContracts = catchAsync(async (req, res) => {
+  const data = await req.withTenantTransaction((t) => contractsService.summarizeContracts(t));
+  return success(res, { data });
 });
 const getContract = catchAsync(async (req, res) => {
   const item = await req.withTenantTransaction((t) => contractsService.getContract(req.params.id, t));
@@ -771,7 +787,7 @@ module.exports = {
   nayInspectionCompare,
   createInspectionRevision, recordManualSignature, switchSignatureProvider,
   nayContractSummary, nayContractCompare, nayCaseSummary, nayCaseDossier, nayClauseSuggestions, nayDeadlineSuggestions,
-  createContract, listContracts, getContract, transitionContract,
+  createContract, listContracts, summarizeContracts, getContract, transitionContract,
   suspendContract, reactivateContract, terminateContract, closeContract,
   generateContractRequirements, listContractRequirements, satisfyContractRequirement, waiveContractRequirement,
   createNotice, listNotices, getNotice, submitNoticeForReview, approveNotice, rejectNotice, sendNotice, registerNoticeDeliveryEvidence,

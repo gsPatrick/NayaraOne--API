@@ -92,7 +92,7 @@ const createFinancialEntry = catchAsync(async (req, res) => {
   return success(res, { statusCode: 201, data: entry });
 });
 const listFinancialEntries = catchAsync(async (req, res) => {
-  const items = await req.withTenantTransaction((t) =>
+  const result = await req.withTenantTransaction((t) =>
     financialEntriesService.listFinancialEntries(t, {
       status: req.query.status,
       nature: req.query.nature,
@@ -100,9 +100,23 @@ const listFinancialEntries = catchAsync(async (req, res) => {
       costCenterId: req.query.costCenterId,
       chartOfAccountId: req.query.chartOfAccountId,
       isThirdPartyFunds: req.query.isThirdPartyFunds,
+      search: req.query.search || req.query.q,
+      overdue: req.query.overdue,
+      // PERF: paginação opcional — só ativa quando vem `limit` (retrocompatível).
+      limit: req.query.limit,
+      page: req.query.page,
+      offset: req.query.offset,
     })
   );
-  return success(res, { data: items });
+  if (Array.isArray(result)) return success(res, { data: result });
+  const { data, ...pagination } = result;
+  return success(res, { data, pagination });
+});
+
+// PERF: agregados do Financeiro (total a pagar/receber, vencidas, quitadas) sem baixar os ~20 mil lançamentos.
+const summarizeFinancialEntries = catchAsync(async (req, res) => {
+  const data = await req.withTenantTransaction((t) => financialEntriesService.summarizeFinancialEntries(t));
+  return success(res, { data });
 });
 const getFinancialEntry = catchAsync(async (req, res) => {
   const item = await req.withTenantTransaction((t) => financialEntriesService.getFinancialEntry(req.params.id, t));
@@ -235,7 +249,7 @@ const autoReconcileSuggestion = catchAsync(async (req, res) => {
 });
 
 module.exports = {
-  createCostCenter, listCostCenters, updateCostCenter, removeCostCenter, createResultCenter, listResultCenters, updateResultCenter, removeResultCenter, createBankAccount, listBankAccounts, getBankAccount, updateBankAccount, blockBankAccount, removeBankAccount, createFinancialEntry, listFinancialEntries, getFinancialEntry, updateFinancialEntry, detachSettlementEvidence, attachSettlementEvidence, settleFinancialEntry, settleFinancialEntryPartial, listFinancialEntryClassificationPendings, resolveFinancialEntryClassificationPending, clearFinancialEntryManualReview, createBankTransaction, listBankTransactions, importBankStatement, matchReconciliation, matchReconciliationGroup, listReconciliations, suggestReconciliationMatches, autoReconcileSuggestion, getReconciliationPolicy,
+  createCostCenter, listCostCenters, updateCostCenter, removeCostCenter, createResultCenter, listResultCenters, updateResultCenter, removeResultCenter, createBankAccount, listBankAccounts, getBankAccount, updateBankAccount, blockBankAccount, removeBankAccount, createFinancialEntry, listFinancialEntries, summarizeFinancialEntries, getFinancialEntry, updateFinancialEntry, detachSettlementEvidence, attachSettlementEvidence, settleFinancialEntry, settleFinancialEntryPartial, listFinancialEntryClassificationPendings, resolveFinancialEntryClassificationPending, clearFinancialEntryManualReview, createBankTransaction, listBankTransactions, importBankStatement, matchReconciliation, matchReconciliationGroup, listReconciliations, suggestReconciliationMatches, autoReconcileSuggestion, getReconciliationPolicy,
   ...paymentsController,
   ...operationsController,
 };

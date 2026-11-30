@@ -38,6 +38,8 @@ financeRouter.delete('/finance/bank-accounts/:id', requirePermission('finance:ba
 // Financial entries (ledger / contas a pagar e receber)
 financeRouter.post('/finance/entries', requirePermission('finance:create'), entrada.validarLancamento, cents('amount'), financeController.createFinancialEntry);
 financeRouter.get('/finance/entries', requirePermission('finance:read'), financeController.listFinancialEntries);
+// PERF: agregados — ANTES de '/finance/entries/:id' para não cair na rota de detalhe.
+financeRouter.get('/finance/entries/summary', requirePermission('finance:read'), financeController.summarizeFinancialEntries);
 // Rotas estáticas ANTES de /:id — senão Express casa "classification-pendings" como :id.
 financeRouter.get('/finance/entries/classification-pendings', requirePermission('finance:read'), financeController.listFinancialEntryClassificationPendings);
 financeRouter.post('/finance/entries/classification-pendings/:id/resolve', requirePermission('finance:update'), financeController.resolveFinancialEntryClassificationPending);

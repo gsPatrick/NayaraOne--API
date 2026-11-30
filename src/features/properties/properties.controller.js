@@ -42,7 +42,7 @@ const create = catchAsync(async (req, res) => {
 });
 
 const list = catchAsync(async (req, res) => {
-  const properties = await req.withTenantTransaction((transaction) =>
+  const result = await req.withTenantTransaction((transaction) =>
     propertiesService.listProperties(transaction, {
       // O service filtra por publicationStatus/availabilityStatus (as duas colunas que
       // substituíram a antiga "status") — mandar `status`/`city` aqui fazia o filtro ser
@@ -50,9 +50,24 @@ const list = catchAsync(async (req, res) => {
       propertyType: req.query.propertyType,
       publicationStatus: req.query.publicationStatus,
       availabilityStatus: req.query.availabilityStatus,
-    }, confidentialOptions(req))
+      condominiumId: req.query.condominiumId,
+      search: req.query.search || req.query.q,
+      // PERF: paginação opcional — só ativa quando o cliente envia `limit` (retrocompatível).
+      limit: req.query.limit,
+      page: req.query.page,
+      offset: req.query.offset,
+    }, { ...confidentialOptions(req), lean: req.query.lean === '1' || req.query.lean === 'true' })
   );
-  return success(res, { data: properties });
+  if (Array.isArray(result)) return success(res, { data: result });
+  const { data, ...pagination } = result;
+  return success(res, { data, pagination });
+});
+
+// PERF: projeção compacta para o painel/CRM (agregados + matching de radar), sem mídias nem
+// hidratação pesada. Ver propertiesOverview em properties.service.js.
+const overview = catchAsync(async (req, res) => {
+  const data = await req.withTenantTransaction((transaction) => propertiesService.propertiesOverview(transaction));
+  return success(res, { data });
 });
 
 const getOne = catchAsync(async (req, res) => {
@@ -212,6 +227,7 @@ const publishOffer = catchAsync(async (req, res) => {
 module.exports = {
   create,
   list,
+  overview,
   getOne,
   update,
   remove,

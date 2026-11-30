@@ -1,5 +1,6 @@
 'use strict';
 
+const { Op } = require('sequelize');
 const { Contract, ContractParty, ContractVersion, Signature, Guarantee, Person, sequelize } = require('../../../../models');
 const { publishContractRenewalChange } = require('../../cases/legalDeadlineCalendarEvents.service');
 const { countingSignatures } = require('../../signatures/signatureRows');
@@ -407,12 +408,60 @@ async function createContract(payload, actorUserId, transaction) {
   return contract;
 }
 
+// PERF: paginação opcional — só liga quando vem `limit` (retrocompatível: sem limit, lista pura).
+// O custo real da lista grande está na serialização/varredura do payload na camada HTTP (a consulta
+// e a hidratação são rápidas), então limitar as linhas corta o tempo proporcionalmente.
+function parseContractPageParams(filters = {}) {
+  const limit = Number.parseInt(filters.limit, 10);
+  if (!Number.isFinite(limit) || limit <= 0) return null;
+  const safeLimit = Math.min(limit, 200);
+  const page = Math.max(1, Number.parseInt(filters.page, 10) || 1);
+  const offset = Number.isFinite(Number.parseInt(filters.offset, 10))
+    ? Math.max(0, Number.parseInt(filters.offset, 10))
+    : (page - 1) * safeLimit;
+  return { limit: safeLimit, offset, page };
+}
+
 async function listContracts(transaction, filters = {}) {
   const where = {};
   if (filters.status) where.status = String(filters.status).toUpperCase();
   if (filters.contractType) where.contractType = String(filters.contractType).toUpperCase();
   if (filters.propertyId) where.propertyId = filters.propertyId;
-  return Contract.findAll({ where, order: [['created_at', 'DESC']], transaction });
+  // Busca no servidor por número do contrato (case-insensitive), para a lista paginada.
+  const term = typeof filters.search === 'string' ? filters.search.trim() : '';
+  if (term) where.contractNumber = { [Op.iLike]: `%${term}%` };
+
+  const pageParams = parseContractPageParams(filters);
+  if (!pageParams) return Contract.findAll({ where, order: [['created_at', 'DESC']], transaction });
+  const { rows, count } = await Contract.findAndCountAll({
+    where, order: [['created_at', 'DESC']], limit: pageParams.limit, offset: pageParams.offset, transaction,
+  });
+  return { data: rows, total: count, page: pageParams.page, pageSize: pageParams.limit };
+}
+
+// PERF: agregados dos contratos (contagem por status e por tipo, valor total ativo) para as telas
+// de Contratos, sem baixar e serializar todos os contratos. Uma consulta por agrupamento.
+async function summarizeContracts(transaction) {
+  const byStatus = await Contract.sequelize.query(
+    `SELECT status, COUNT(*)::int AS count FROM legal.contracts GROUP BY status`,
+    { type: Contract.sequelize.QueryTypes.SELECT, transaction }
+  );
+  const byType = await Contract.sequelize.query(
+    `SELECT contract_type AS "contractType", COUNT(*)::int AS count FROM legal.contracts GROUP BY contract_type`,
+    { type: Contract.sequelize.QueryTypes.SELECT, transaction }
+  );
+  const [totals] = await Contract.sequelize.query(
+    `SELECT COUNT(*)::int AS total,
+            COALESCE(SUM(total_value) FILTER (WHERE status = 'ACTIVE'), 0) AS "totalActiveValue"
+       FROM legal.contracts`,
+    { type: Contract.sequelize.QueryTypes.SELECT, transaction }
+  );
+  return {
+    total: totals.total || 0,
+    totalActiveValue: Number(totals.totalActiveValue) || 0,
+    byStatus: byStatus.map((r) => ({ status: r.status, count: r.count })),
+    byType: byType.map((r) => ({ contractType: r.contractType, count: r.count })),
+  };
 }
 
 async function getContract(id, transaction) {
@@ -788,6 +837,7 @@ async function correctContractData(contractId, payload, actorUserId, transaction
 module.exports = {
   createContract,
   listContracts,
+  summarizeContracts,
   getContract,
   transitionContractStatus,
   suspendContract,

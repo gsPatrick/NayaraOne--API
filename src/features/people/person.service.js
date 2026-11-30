@@ -1,5 +1,6 @@
 'use strict';
 
+const { Op } = require('sequelize');
 const legalHold = require('../core-governance/data-quality/legalHold.guard');
 const { registrarAuditoria } = require('../../engines/audit/auditLog.service');
 const { Person, PersonContact, PersonDocument, PersonRole, PersonAddress } = require('../../models');
@@ -141,17 +142,134 @@ const PERSON_INCLUDE = [
   { model: PersonAddress, as: 'addresses' },
 ];
 
+// PERF: em listagem, carregar os hasMany com `separate: true` faz o Sequelize rodar uma consulta
+// por relação (batelada por person_id) em vez de um único JOIN cartesiano (contatos × papéis ×
+// documentos × endereços), que inflava a saída para dezenas de milhares de linhas e estourava a
+// hidratação no Node. Mesma relação/dado, só muda a forma de buscar.
+const PERSON_INCLUDE_SEPARATE = [
+  { model: PersonContact, as: 'contacts', separate: true },
+  { model: PersonDocument, as: 'documents', separate: true },
+  { model: PersonRole, as: 'roles', separate: true },
+  { model: PersonAddress, as: 'addresses', separate: true },
+];
+
+function parsePageParams(filters = {}) {
+  const limit = Number.parseInt(filters.limit, 10);
+  if (!Number.isFinite(limit) || limit <= 0) return null; // sem paginação: devolve tudo (retrocompatível)
+  const safeLimit = Math.min(limit, 200);
+  const page = Math.max(1, Number.parseInt(filters.page, 10) || 1);
+  const offset = Number.isFinite(Number.parseInt(filters.offset, 10))
+    ? Math.max(0, Number.parseInt(filters.offset, 10))
+    : (page - 1) * safeLimit;
+  return { limit: safeLimit, offset, page };
+}
+
 async function listPersons(transaction, filters = {}) {
   const where = {};
   if (filters.personType) where.personType = String(filters.personType).toUpperCase();
   if (filters.status) where.status = filters.status;
-  const persons = await Person.findAll({
+  // PERF/busca no servidor: procura por nome (legal ou preferido) ou CPF/CNPJ (só dígitos), sem
+  // depender de baixar a lista inteira no front. Case-insensitive via iLike.
+  const term = typeof filters.search === 'string' ? filters.search.trim() : '';
+  if (term) {
+    const like = `%${term}%`;
+    const digits = onlyDigits(term);
+    const or = [
+      { legalName: { [Op.iLike]: like } },
+      { preferredName: { [Op.iLike]: like } },
+    ];
+    if (digits) or.push({ taxIdNormalized: { [Op.iLike]: `%${digits}%` } });
+    where[Op.or] = or;
+  }
+  // Filtro por papel (aba de Contatos): só pessoas que têm o papel informado. O código do papel é
+  // validado (maiúsculas/sublinhado) e aplicado via subconsulta na mesma transação (respeita RLS).
+  if (filters.role && /^[A-Z_]{2,40}$/.test(filters.role)) {
+    where.id = {
+      [Op.in]: Person.sequelize.literal(`(SELECT person_id FROM people.person_roles WHERE role_code = '${filters.role}')`),
+    };
+  }
+  const pageParams = parsePageParams(filters);
+  const query = {
     where,
-    include: PERSON_INCLUDE,
+    include: PERSON_INCLUDE_SEPARATE,
     order: [['created_at', 'DESC']],
     transaction,
+  };
+  if (pageParams) {
+    query.limit = pageParams.limit;
+    query.offset = pageParams.offset;
+  }
+  const persons = await Person.findAll(query);
+  const data = await projectForSession(persons, transaction); // DI-M9I-3: pessoa vinculada vem só com a base
+  if (!pageParams) return data; // retrocompatível: lista pura para quem não pagina
+  const total = await Person.count({ where, transaction });
+  return { data, total, page: pageParams.page, pageSize: pageParams.limit };
+}
+
+// PERF: resumo da base de pessoas para o painel (contagens + recentes), sem baixar as milhares de
+// pessoas inteiras. Tudo em consultas agregadas baratas.
+async function summarizePersons(transaction) {
+  const [total, pf, pj] = await Promise.all([
+    Person.count({ transaction }),
+    Person.count({ where: { personType: 'PF' }, transaction }),
+    Person.count({ where: { personType: 'PJ' }, transaction }),
+  ]);
+  // Contagem por papel: uma linha por (pessoa, papel) em people.person_roles.
+  const roleRows = await PersonRole.findAll({
+    attributes: ['roleCode', [PersonRole.sequelize.fn('COUNT', PersonRole.sequelize.col('role_code')), 'count']],
+    group: ['role_code'],
+    raw: true,
+    transaction,
   });
-  return projectForSession(persons, transaction); // DI-M9I-3: pessoa vinculada vem só com a base
+  const byRole = {};
+  roleRows.forEach((r) => { byRole[r.roleCode] = Number(r.count); });
+  const recentRows = await Person.findAll({
+    include: [{ model: PersonContact, as: 'contacts', separate: true }],
+    order: [['created_at', 'DESC']],
+    limit: 5,
+    transaction,
+  });
+  const recent = (await projectForSession(recentRows, transaction)).map((p) => ({
+    id: p.id,
+    legalName: p.legalName,
+    preferredName: p.preferredName,
+    personType: p.personType,
+    createdAt: p.createdAt,
+    status: p.status,
+    primaryContact: (p.contacts || []).find((c) => c.isPrimary || c.primary) || (p.contacts || [])[0] || null,
+  }));
+  return { total, byType: { PF: pf, PJ: pj }, byRole, recent };
+}
+
+// PERF: resolve só os nomes de um conjunto de ids (ex.: donos de oportunidades/radares no painel),
+// sem baixar a lista inteira.
+async function personNamesByIds(ids, transaction) {
+  const unique = [...new Set((ids || []).filter(Boolean))];
+  if (unique.length === 0) return {};
+  const rows = await Person.findAll({
+    attributes: ['id', 'legalName', 'preferredName'],
+    where: { id: { [Op.in]: unique } },
+    raw: true,
+    transaction,
+  });
+  const map = {};
+  rows.forEach((r) => { map[r.id] = r.legalName; });
+  return map;
+}
+
+// PERF: "cartões" de pessoa (id, nome, documento, tipo, status) para um CONJUNTO de ids conhecidos
+// — telas que exibem nome + CPF/CNPJ de pessoas citadas em outros registros (ex.: tabela de radares),
+// sem baixar a base inteira. Limitado por ids (Op.in), então a RLS cara da tabela só roda nessas
+// poucas linhas. Não traz contatos/documentos/endereços/papéis.
+async function personCardsByIds(ids, transaction) {
+  const unique = [...new Set((ids || []).filter(Boolean))];
+  if (unique.length === 0) return [];
+  return Person.findAll({
+    attributes: ['id', 'personType', 'legalName', 'preferredName', 'taxIdNormalized', 'status'],
+    where: { id: { [Op.in]: unique } },
+    raw: true,
+    transaction,
+  });
 }
 
 async function getPerson(id, transaction) {
@@ -222,4 +340,4 @@ async function deletePerson(id, actorUserId, transaction) {
   return { id };
 }
 
-module.exports = { createPerson, listPersons, getPerson, updatePerson, deletePerson };
+module.exports = { createPerson, listPersons, summarizePersons, personNamesByIds, personCardsByIds, getPerson, updatePerson, deletePerson };

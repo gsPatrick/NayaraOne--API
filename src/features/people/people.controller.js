@@ -33,20 +33,50 @@ const create = catchAsync(async (req, res) => {
 });
 
 const list = catchAsync(async (req, res) => {
-  const persons = await req.withTenantTransaction((transaction) =>
+  const result = await req.withTenantTransaction((transaction) =>
     // O service filtra por `personType` (o nome do campo no model) — passar `type` aqui fazia o
     // filtro de PF/PJ ser silenciosamente ignorado. Aceita os dois nomes na query string.
     peopleService.listPersons(transaction, {
       personType: req.query.personType || req.query.type,
       status: req.query.status,
+      search: req.query.search || req.query.q,
+      role: req.query.role,
+      // PERF: paginação opcional — só ativa quando o cliente envia `limit` (retrocompatível).
+      limit: req.query.limit,
+      page: req.query.page,
+      offset: req.query.offset,
     })
   );
-  return success(res, { data: persons });
+  // Com paginação, o service devolve { data, total, page, pageSize }; sem, uma lista pura.
+  if (Array.isArray(result)) return success(res, { data: result });
+  const { data, ...pagination } = result;
+  return success(res, { data, pagination });
 });
 
 const listDuplicates = catchAsync(async (req, res) => {
   const pairs = await req.withTenantTransaction((transaction) => dedupService.listPotentialDuplicatePairs(transaction));
   return success(res, { data: pairs });
+});
+
+// PERF: resumo da base (contagens + recentes) para o painel, sem baixar todas as pessoas.
+const summary = catchAsync(async (req, res) => {
+  const data = await req.withTenantTransaction((transaction) => peopleService.summarizePersons(transaction));
+  return success(res, { data });
+});
+
+// PERF: resolve nomes de um conjunto de ids (ex.: ?ids=a,b,c) para os cartões do painel.
+const names = catchAsync(async (req, res) => {
+  const ids = String(req.query.ids || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const data = await req.withTenantTransaction((transaction) => peopleService.personNamesByIds(ids, transaction));
+  return success(res, { data });
+});
+
+// PERF: cartões de pessoa (nome + documento + tipo) para um conjunto de ids — telas que mostram
+// nome e CPF/CNPJ de pessoas citadas em outros registros, sem baixar a base inteira.
+const cards = catchAsync(async (req, res) => {
+  const ids = String(req.query.ids || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const data = await req.withTenantTransaction((transaction) => peopleService.personCardsByIds(ids, transaction));
+  return success(res, { data });
 });
 
 const getOne = catchAsync(async (req, res) => {
@@ -207,6 +237,9 @@ module.exports = {
   create,
   list,
   listDuplicates,
+  summary,
+  names,
+  cards,
   getOne,
   update,
   remove,

@@ -4,6 +4,7 @@ require('dotenv').config();
 
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 const routes = require('./src/routes');
 const errorHandler = require('./src/middlewares/errorHandler');
 const logger = require('./src/utils/logger');
@@ -93,6 +94,17 @@ app.use(correlationIdMiddleware);
 // Rodada 8 (DI-M9R-23): depois de uma falha fatal, as respostas em andamento pedem ao cliente para fechar a conexão (o processo vai encerrar).
 app.use(require('./src/utils/processGuards').marcarConexaoParaFechar);
 
+// HARDENING #14 (Marco 10 §8/OWASP): headers de segurança globais em TODA resposta — HSTS, X-Content-Type-Options
+// (nosniff), X-Frame-Options, Referrer-Policy, X-DNS-Prefetch-Control etc.; também remove o X-Powered-By (fingerprinting).
+// contentSecurityPolicy fica DESLIGADO aqui: CSP é controle de DOCUMENTO (aplica-se às páginas do front, não a uma API
+// JSON); impor uma CSP de documento na API não protege nada e poderia quebrar respostas de erro/HTML. A CSP do produto
+// pertence ao front (Next.js). crossOriginResourcePolicy = cross-origin porque o front consome a API de outra origem
+// (o acesso em si é controlado pelo CORS logo abaixo); same-origin (padrão do helmet) bloquearia o front.
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}));
+
 // TEC-13: log estruturado + métrica de latência por requisição — /health e /api/metrics ficam
 // de fora do log (ruído de healthcheck/scraping, não interessa pra investigar incidente).
 app.use(requestLoggerMiddleware);
@@ -107,17 +119,29 @@ app.get('/api/metrics', async (req, res) => {
   res.end(await metricsRegister.metrics());
 });
 
-// CORS — permite chamadas do(s) frontend(s) autorizados via CORS_ORIGIN (lista separada por
-// vírgula). Sem variável definida, libera geral (uso aceitável em homologação; em produção
-// definir CORS_ORIGIN explicitamente com o(s) domínio(s) real(is) do frontend).
+// CORS — permite chamadas do(s) frontend(s) autorizados via CORS_ORIGIN (lista separada por vírgula).
+// HARDENING #15 (Marco 10 §8): fail-closed em PRODUÇÃO. Com CORS_ORIGIN definido, só as origens listadas.
+// Sem a variável: em produção NÃO libera origem nenhuma (origin:false) — `origin:true`+`credentials:true`
+// (refletir qualquer origem com credenciais) é perigoso e fica proibido em prod; fora de produção (dev/homolog)
+// segue permissivo para facilitar o desenvolvimento.
 const corsOrigins = (process.env.CORS_ORIGIN || '')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+const isProduction = process.env.NODE_ENV === 'production';
+let corsOrigin;
+if (corsOrigins.length === 1 && corsOrigins[0] === '*') corsOrigin = true; // CORS_ORIGIN=* → qualquer origem (pedido explícito; fase de testes)
+else if (corsOrigins.length > 0) corsOrigin = corsOrigins;
+else if (isProduction) corsOrigin = false; // fail-closed: prod sem CORS_ORIGIN não aceita origem cross-site
+else corsOrigin = true; // dev/homolog: permissivo
+if (isProduction && corsOrigins.length === 0) {
+  logger.warn('CORS_ORIGIN vazio em produção — CORS fail-closed (nenhuma origem cross-site liberada). Defina CORS_ORIGIN com o domínio do frontend.');
+}
+
 app.use(
   cors({
-    origin: corsOrigins.length > 0 ? corsOrigins : true,
+    origin: corsOrigin,
     credentials: true,
   })
 );

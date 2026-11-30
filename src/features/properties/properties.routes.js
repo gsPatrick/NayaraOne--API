@@ -15,6 +15,8 @@ propertiesRouter.use(authMiddleware, tenantMiddleware);
 const { validarCriacaoDeImovel, validarAtualizacaoDeImovel } = require('./properties.schema');
 propertiesRouter.post('/properties', requirePermission('properties:create'), validarCriacaoDeImovel, propertiesController.create);
 propertiesRouter.get('/properties', requirePermission('properties:read'), propertiesController.list);
+// PERF: projeção compacta do painel/CRM — vem ANTES de '/properties/:id' para não ser capturada por ele.
+propertiesRouter.get('/properties/overview', requirePermission('properties:read'), propertiesController.overview);
 propertiesRouter.get('/properties/:id', requirePermission('properties:read'), propertiesController.getOne);
 propertiesRouter.patch('/properties/:id', requirePermission('properties:update'), validarAtualizacaoDeImovel, propertiesController.update);
 propertiesRouter.delete('/properties/:id', requirePermission('properties:delete'), confirmAction('property.delete'), propertiesController.remove);
