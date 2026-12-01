@@ -16,6 +16,14 @@ usersRouter.get('/users', requirePermission('users:read'), usersController.list)
 usersRouter.get('/users/:id', requirePermission('users:read'), usersController.getOne);
 usersRouter.patch('/users/:id', requirePermission('users:update'), usersController.update);
 usersRouter.delete('/users/:id', requirePermission('users:delete'), usersController.remove);
+
+// Perfil + avatar. O perfil espelha o gate de leitura de GET /users (users:read). O avatar
+// não usa requirePermission: a autorização é "self OU users:update", resolvida no controller
+// (um usuário sem users:update pode trocar o PRÓPRIO avatar). tenantMiddleware no perfil para
+// resolver papéis/permissões e empresa sob RLS.
+usersRouter.get('/users/:id/profile', requirePermission('users:read'), tenantMiddleware, usersController.getProfile);
+usersRouter.post('/users/:id/avatar', usersController.setAvatar);
+usersRouter.delete('/users/:id/avatar', usersController.removeAvatar);
 // M9-D852 linha 6: desativar usuário = nível 2 (impacto + "Entendi o impacto") com MFA recente; PATCH /users/:id não muda mais o status para fora de ACTIVE.
 usersRouter.patch(
   '/users/:id/deactivate',

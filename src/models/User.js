@@ -76,6 +76,12 @@ module.exports = (sequelize) => {
         allowNull: true,
         field: 'deleted_by',
       },
+      // Avatar do usuário (perfil). Guardado como data URL (base64) — nullable; sem avatar = null.
+      avatarUrl: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+        field: 'avatar_url',
+      },
     },
     {
       schema: 'core',

@@ -3,6 +3,7 @@
 const catchAsync = require('../../utils/catchAsync');
 const { success } = require('../../utils/httpResponse');
 const auditService = require('./audit.service');
+const activityFeed = require('./activityFeed.service');
 
 const list = catchAsync(async (req, res) => {
   const entries = await req.withTenantTransaction((transaction) =>
@@ -23,4 +24,22 @@ const getOne = catchAsync(async (req, res) => {
   return success(res, { data: entry });
 });
 
-module.exports = { list, getOne };
+const feed = catchAsync(async (req, res) => {
+  const entries = await req.withTenantTransaction((transaction) =>
+    activityFeed.listActivityFeed(transaction, {
+      limit: req.query.limit,
+      meaningful: req.query.meaningful !== '0', // ?meaningful=0 mostra tudo (página de Atividades)
+      filters: {
+        userId: req.query.userId,
+        entityType: req.query.entityType,
+        action: req.query.action,
+        entityId: req.query.entityId,
+        dateFrom: req.query.dateFrom,
+        dateTo: req.query.dateTo,
+      },
+    })
+  );
+  return success(res, { data: entries });
+});
+
+module.exports = { list, getOne, feed };

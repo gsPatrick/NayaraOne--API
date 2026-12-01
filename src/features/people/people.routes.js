@@ -30,6 +30,11 @@ peopleRouter.get('/people/:id', requirePermission('people:read'), peopleControll
 peopleRouter.patch('/people/:id', requirePermission('people:update'), validarAtualizacaoDePessoa, peopleController.update);
 peopleRouter.delete('/people/:id', requirePermission('people:delete'), peopleController.remove);
 
+// Foto do contato: mesma permissão de mutação do restante de Pessoas (people:update), sob RLS
+// (tenantMiddleware já aplicado no router). Espelha POST/DELETE /users/:id/avatar.
+peopleRouter.post('/people/:id/photo', requirePermission('people:update'), peopleController.setPhoto);
+peopleRouter.delete('/people/:id/photo', requirePermission('people:update'), peopleController.removePhoto);
+
 peopleRouter.post('/people/:id/contacts', requirePermission('people:update'), peopleController.createContact);
 peopleRouter.get('/people/:id/contacts', requirePermission('people:read'), peopleController.listContacts);
 peopleRouter.patch('/people/:id/contacts/:contactId', requirePermission('people:update'), peopleController.updateContact);

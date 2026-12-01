@@ -4,6 +4,8 @@ const AppError = require('../../utils/AppError');
 const catchAsync = require('../../utils/catchAsync');
 const { success } = require('../../utils/httpResponse');
 const usersService = require('./users.service');
+const avatarService = require('./avatar.service');
+const profileService = require('./profile.service');
 const { UserMembership } = require('../../models');
 
 const create = catchAsync(async (req, res) => {
@@ -24,7 +26,12 @@ function canSeeUserDetails(req) {
 
 function toPublicUser(user) {
   const plain = typeof user?.toJSON === 'function' ? user.toJSON() : user;
-  return { id: plain.id, name: plain.name, status: plain.status };
+  return { id: plain.id, name: plain.name, status: plain.status, avatarUrl: plain.avatarUrl ?? null };
+}
+
+// Avatar: o próprio usuário (self) ou quem administra usuários (users:update) pode alterar.
+function canManageAvatar(req) {
+  return req.auth?.userId === req.params?.id || (req.auth?.permissions || []).includes('users:update');
 }
 
 const list = catchAsync(async (req, res) => {
@@ -81,4 +88,29 @@ const setPassword = catchAsync(async (req, res) => {
   return success(res, { data: user });
 });
 
-module.exports = { create, list, getOne, update, deactivate, remove, setPassword };
+const setAvatar = catchAsync(async (req, res) => {
+  if (!canManageAvatar(req)) {
+    throw AppError.forbidden('Você não tem permissão para alterar o avatar deste usuário.', 'AVATAR_FORBIDDEN');
+  }
+  const data = await avatarService.setAvatar(req.params.id, req.body?.imageDataUrl);
+  return success(res, { data });
+});
+
+const removeAvatar = catchAsync(async (req, res) => {
+  if (!canManageAvatar(req)) {
+    throw AppError.forbidden('Você não tem permissão para alterar o avatar deste usuário.', 'AVATAR_FORBIDDEN');
+  }
+  const data = await avatarService.deleteAvatar(req.params.id);
+  return success(res, { data });
+});
+
+// Perfil: qualquer usuário autenticado do tenant pode ler (a rota já exige users:read, igual a
+// GET /users). Roda no contexto de tenant (RLS) para resolver papéis/permissões e empresa.
+const getProfile = catchAsync(async (req, res) => {
+  const data = await req.withTenantTransaction((transaction) =>
+    profileService.getProfile(req.params.id, { companyId: req.auth.companyId }, transaction)
+  );
+  return success(res, { data });
+});
+
+module.exports = { create, list, getOne, update, deactivate, remove, setPassword, setAvatar, removeAvatar, getProfile };

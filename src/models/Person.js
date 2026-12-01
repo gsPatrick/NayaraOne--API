@@ -75,6 +75,12 @@ module.exports = (sequelize) => {
         allowNull: true,
         field: 'merged_into_id',
       },
+      photoUrl: {
+        // Foto do contato como data URL (base64), espelhando o avatar do usuário. Sem foto = NULL.
+        type: DataTypes.TEXT,
+        allowNull: true,
+        field: 'photo_url',
+      },
       riskFlagsJson: {
         type: DataTypes.JSONB,
         allowNull: true,

@@ -10,7 +10,7 @@ const AppError = require('../../utils/AppError');
  *   responsável, quem cadastrou/alterou e quando, as marcações de risco dela, versão e marcas internas. Contatos, endereços,
  *   documentos, papéis, consentimentos, arquivos, oportunidades e mensagens já vêm só da empresa da sessão (RLS por empresa).
  */
-const CAMPOS_DA_BASE = ['id', 'groupId', 'personType', 'legalName', 'preferredName', 'taxIdNormalized', 'birthOrFoundationDate', 'status'];
+const CAMPOS_DA_BASE = ['id', 'groupId', 'personType', 'legalName', 'preferredName', 'taxIdNormalized', 'birthOrFoundationDate', 'status', 'photoUrl'];
 const SUBRECURSOS = ['contacts', 'documents', 'roles', 'addresses', 'dataQuality'];
 
 async function contextCompanyId(transaction) {

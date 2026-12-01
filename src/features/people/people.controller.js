@@ -9,9 +9,15 @@ const rolesService = require('./personRoles.service');
 const addressesService = require('./personAddresses.service');
 const consentsService = require('./personConsents.service');
 const mergeService = require('./personMerge.service');
+const photoService = require('./personPhoto.service');
 const dedupService = require('./personDedup.service');
 const documentIngestionService = require('./documentIngestion.service');
 const { OVERRIDE_PERMISSION } = require('./personDedupGate');
+
+// Teto padrão da listagem HTTP de pessoas: quando o cliente NÃO envia paginação, o endpoint ainda
+// pagina (limite 50) em vez de baixar as milhares de pessoas da base — o que travava o servidor
+// (~25s+ com 6k pessoas). Clientes que paginam explicitamente mandam o próprio `limit` (teto 200).
+const DEFAULT_PEOPLE_PAGE_LIMIT = 50;
 
 // --- Persons ---
 
@@ -41,13 +47,14 @@ const list = catchAsync(async (req, res) => {
       status: req.query.status,
       search: req.query.search || req.query.q,
       role: req.query.role,
-      // PERF: paginação opcional — só ativa quando o cliente envia `limit` (retrocompatível).
-      limit: req.query.limit,
+      // PERF: a listagem HTTP SEMPRE pagina. Sem `limit` do cliente, aplica o teto padrão em vez de
+      // devolver a base inteira (o que travava o servidor). Busca/abas continuam no servidor.
+      limit: req.query.limit != null ? req.query.limit : DEFAULT_PEOPLE_PAGE_LIMIT,
       page: req.query.page,
       offset: req.query.offset,
     })
   );
-  // Com paginação, o service devolve { data, total, page, pageSize }; sem, uma lista pura.
+  // O service pagina (limit sempre presente) e devolve { data, total, page, pageSize }.
   if (Array.isArray(result)) return success(res, { data: result });
   const { data, ...pagination } = result;
   return success(res, { data, pagination });
@@ -96,6 +103,22 @@ const remove = catchAsync(async (req, res) => {
     peopleService.deletePerson(req.params.id, req.auth.userId, transaction)
   );
   return success(res, { data: result });
+});
+
+// --- Photo (foto do contato) ---
+
+const setPhoto = catchAsync(async (req, res) => {
+  const data = await req.withTenantTransaction((transaction) =>
+    photoService.setPhoto(req.params.id, req.body?.imageDataUrl, req.auth.userId, transaction)
+  );
+  return success(res, { data });
+});
+
+const removePhoto = catchAsync(async (req, res) => {
+  const data = await req.withTenantTransaction((transaction) =>
+    photoService.deletePhoto(req.params.id, req.auth.userId, transaction)
+  );
+  return success(res, { data });
 });
 
 // --- Contacts ---
@@ -243,6 +266,8 @@ module.exports = {
   getOne,
   update,
   remove,
+  setPhoto,
+  removePhoto,
   createContact,
   listContacts,
   updateContact,
