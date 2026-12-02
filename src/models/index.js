@@ -45,6 +45,7 @@ const modelDefiners = {
   PropertyAddress: require('./PropertyAddress'),
   PropertyOwner: require('./PropertyOwner'),
   PropertyOffer: require('./PropertyOffer'),
+  PropertyTax: require('./PropertyTax'),
   PropertyPriceHistory: require('./PropertyPriceHistory'),
   PropertyMedia: require('./PropertyMedia'),
   PropertyDocument: require('./PropertyDocument'),
@@ -86,6 +87,7 @@ const modelDefiners = {
   InspectionMedia: require('./InspectionMedia'),
   InspectionSignature: require('./InspectionSignature'),
   Guarantee: require('./Guarantee'),
+  ContractTax: require('./ContractTax'),
   KeyDelivery: require('./KeyDelivery'),
   ContractRequirement: require('./ContractRequirement'),
   Notice: require('./Notice'),
@@ -375,6 +377,8 @@ require('./timestampAliases').defineTimestampAliases(sequelize);
   db.PropertyOwner.belongsTo(db.Property, { foreignKey: 'property_id', as: 'property', constraints: false });
   db.PropertyOwner.belongsTo(db.Person, { foreignKey: 'person_id', as: 'person', constraints: false });
   db.PropertyOffer.belongsTo(db.Property, { foreignKey: 'property_id', as: 'property', constraints: false });
+  db.PropertyTax.belongsTo(db.Property, { foreignKey: 'property_id', as: 'property', constraints: false });
+  db.Property.hasOne(db.PropertyTax, { foreignKey: 'property_id', as: 'tax', constraints: false });
   db.PropertyPriceHistory.belongsTo(db.PropertyOffer, { foreignKey: 'offer_id', as: 'offer', constraints: false });
   db.PropertyPriceHistory.belongsTo(db.User, { foreignKey: 'changed_by', as: 'changedByUser', constraints: false });
   db.PropertyMedia.belongsTo(db.Property, { foreignKey: 'property_id', as: 'property', constraints: false });

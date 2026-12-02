@@ -6,6 +6,7 @@ const tenantMiddleware = require('../../../middlewares/tenant.middleware');
 const legalController = require('./legal.controller');
 const { deliverKeysForContract } = require('../leasing/deliverKeys.controller');
 const guaranteeActionsController = require('../leasing/guaranteeActions.controller');
+const contractIptuController = require('../leasing/contractIptu.controller');
 const legalCasesController = require('../cases/legalCases.controller');
 const contractVersionActionsController = require('../contracts/application/contractVersionActions.controller');
 const contractTemplateVersionsController = require('../contracts/application/contractTemplateVersions.controller');
@@ -142,6 +143,10 @@ legalRouter.delete('/legal/guarantees/:id', requirePermission('legal:update'), l
 // Fechamento M5 (Caderno §9): substituição de garantia pela API, sem perder o histórico.
 legalRouter.post('/legal/guarantees/:id/replace', requirePermission('legal:update'), guaranteeActionsController.replaceGuarantee);
 legalRouter.get('/legal/guarantee-flows', requirePermission('legal:create'), guaranteeActionsController.listOtherGuaranteeFlows);
+
+// --- IPTU do contrato de locação (1:1 com o contrato) ---
+legalRouter.get('/contracts/:id/iptu', requirePermission('legal:read'), contractIptuController.getContractIptu);
+legalRouter.put('/contracts/:id/iptu', requirePermission('legal:update'), contractIptuController.saveContractIptu);
 
 // Inspections
 legalRouter.post('/legal/inspections', requirePermission('legal:create'), legalController.createInspection);

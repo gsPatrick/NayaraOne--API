@@ -7,6 +7,7 @@ const propertyDedupService = require('./propertyDedup.service');
 const ownersService = require('./propertyOwners.service');
 const offersService = require('./propertyOffers.service');
 const occurrencesService = require('./propertyInternalOccurrences.service');
+const taxService = require('./propertyTax.service');
 const mediaService = require('./propertyMedia.service');
 const mediaQuality = require('./propertyMediaQuality.service');
 const documentsService = require('./propertyDocuments.service');
@@ -140,6 +141,20 @@ const updateOffer = catchAsync(async (req, res) => {
   return success(res, { data: offer });
 });
 
+// --- IPTU (1:1 com o imóvel) ---
+
+const getTax = catchAsync(async (req, res) => {
+  const tax = await req.withTenantTransaction((transaction) => taxService.getPropertyTax(req.params.id, transaction));
+  return success(res, { data: tax });
+});
+
+const saveTax = catchAsync(async (req, res) => {
+  const tax = await req.withTenantTransaction((transaction) =>
+    taxService.upsertPropertyTax(req.params.id, req.body, req.auth.userId, transaction)
+  );
+  return success(res, { data: tax });
+});
+
 // --- Internal occurrences (nunca expostas em rota pública) ---
 
 const createOccurrence = catchAsync(async (req, res) => {
@@ -238,6 +253,8 @@ module.exports = {
   createOffer,
   listOffers,
   updateOffer,
+  getTax,
+  saveTax,
   createOccurrence,
   listOccurrences,
   createMedia,

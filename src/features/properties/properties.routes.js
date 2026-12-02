@@ -30,6 +30,10 @@ propertiesRouter.post('/properties/:id/offers', requirePermission('properties:up
 propertiesRouter.get('/properties/:id/offers', requirePermission('properties:read'), propertiesController.listOffers);
 propertiesRouter.patch('/properties/:id/offers/:offerId', requirePermission('properties:update'), propertiesController.updateOffer);
 
+// IPTU do imóvel (1:1) — leitura com properties:read, upsert (criar/atualizar) com properties:update.
+propertiesRouter.get('/properties/:id/iptu', requirePermission('properties:read'), propertiesController.getTax);
+propertiesRouter.put('/properties/:id/iptu', requirePermission('properties:update'), require('./properties.schema').validarIptu, propertiesController.saveTax);
+
 // Ocorrências internas — nunca publicáveis; permissão dedicada e distinta de properties:read/update.
 propertiesRouter.post('/properties/:id/occurrences', requirePermission('properties:internal'), propertiesController.createOccurrence);
 propertiesRouter.get('/properties/:id/occurrences', requirePermission('properties:internal'), propertiesController.listOccurrences);
