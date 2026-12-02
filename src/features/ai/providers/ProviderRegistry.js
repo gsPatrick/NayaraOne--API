@@ -6,6 +6,7 @@ const { modelProblems } = require('./providers.models');
 const { readProviderParams } = require('./providers.params');
 const { rankCandidates } = require('./candidates');
 const { activeAiConnections } = require('./providerConnections');
+const { settingsBackedAdapter } = require('./settingsBackedAdapter');
 const { makeEvalBridge } = require('./evalBridge');
 const { registerEvalProvider } = require('../evaluations/evalProviders');
 const E = require('./providers.errors');
@@ -85,7 +86,16 @@ class ProviderRegistry {
 
   async activeAdapters(tenant, transaction) {
     const reais = await activeAiConnections(tenant, transaction);
-    return reais.map((x) => ({ providerCode: x.connection.providerCode, adapter: x.adapter, policy: x.policy }));
+    const lista = reais.map((x) => ({ providerCode: x.connection.providerCode, adapter: x.adapter, policy: x.policy }));
+    // Via "igual Clicksign" (M9-D202, decisão do dono): provedor real cuja credencial está num setting criptografado
+    // da empresa entra como ativo, sem conexão no cofre. Não duplica um code já atendido por conexão ACTIVE.
+    const jaAtivos = new Set(lista.map((x) => String(x.providerCode)));
+    for (const [code, Class] of this.classes.entries()) {
+      if (!Class.requiresConnection || jaAtivos.has(String(code))) continue;
+      const adapter = await settingsBackedAdapter(Class, code, tenant, transaction);
+      if (adapter) lista.push({ providerCode: String(code), adapter, policy: { labOnly: Class.labOnly === true } });
+    }
+    return lista;
   }
 
   /** Linhas {providerCode, policy, model, capabilities} de tudo que a empresa pode usar agora. */
