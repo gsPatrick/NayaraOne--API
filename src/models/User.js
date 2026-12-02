@@ -82,6 +82,20 @@ module.exports = (sequelize) => {
         allowNull: true,
         field: 'avatar_url',
       },
+      // Onboarding de primeiro acesso: NULL = pendente; preenchido quando o próprio usuário
+      // conclui o onboarding (define senha + perfil). Ver POST /users/:id/onboarding.
+      onboardingCompletedAt: {
+        type: DataTypes.DATE,
+        allowNull: true,
+        field: 'onboarding_completed_at',
+      },
+      // Preferências pessoais de interface que seguem o usuário (ex.: { theme: 'escuro' }).
+      // Definidas no onboarding e em PATCH /users/:id/preferences. Ver migration de preferences.
+      preferences: {
+        type: DataTypes.JSONB,
+        allowNull: false,
+        defaultValue: {},
+      },
     },
     {
       schema: 'core',

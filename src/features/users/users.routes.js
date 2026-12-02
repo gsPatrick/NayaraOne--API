@@ -22,6 +22,12 @@ usersRouter.delete('/users/:id', requirePermission('users:delete'), usersControl
 // (um usuário sem users:update pode trocar o PRÓPRIO avatar). tenantMiddleware no perfil para
 // resolver papéis/permissões e empresa sob RLS.
 usersRouter.get('/users/:id/profile', requirePermission('users:read'), tenantMiddleware, usersController.getProfile);
+// Onboarding de primeiro acesso: self-only (conferido no controller) e permitido só enquanto
+// pendente (conferido no service). Sem requirePermission (igual ao avatar) — é ação sobre a
+// própria conta; core.users é global (sem RLS), então não precisa de tenantMiddleware.
+usersRouter.post('/users/:id/onboarding', usersController.completeOnboarding);
+// Preferências de interface (tema): self-only, sem permissão (igual onboarding/avatar).
+usersRouter.patch('/users/:id/preferences', usersController.updatePreferences);
 usersRouter.post('/users/:id/avatar', usersController.setAvatar);
 usersRouter.delete('/users/:id/avatar', usersController.removeAvatar);
 // M9-D852 linha 6: desativar usuário = nível 2 (impacto + "Entendi o impacto") com MFA recente; PATCH /users/:id não muda mais o status para fora de ACTIVE.

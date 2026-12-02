@@ -51,9 +51,25 @@ const BCRYPT_ROUNDS = 12;
  * "core"."users" é identidade global (sem RLS — um usuário pode ter memberships em múltiplas
  * empresas). password_hash nunca é serializado na resposta HTTP — ver `toSafeJson`.
  */
+// Preferências aceitas no onboarding e em PATCH /users/:id/preferences. Lista-branca: só tema,
+// e só valores conhecidos — qualquer outra chave/valor é ignorado (não confia no corpo da request).
+const ALLOWED_THEMES = ['default', 'escuro', 'onyx'];
+function sanitizePreferences(input) {
+  if (!input || typeof input !== 'object') return null;
+  const out = {};
+  if (typeof input.theme === 'string' && ALLOWED_THEMES.includes(input.theme)) {
+    out.theme = input.theme;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function toSafeJson(user) {
   const json = user.toJSON();
   delete json.passwordHash;
+  json.preferences = json.preferences || {};
+  // onboardingPending: derivado de onboarding_completed_at (NULL = primeiro acesso pendente).
+  // Campo de leitura para o front decidir se roteia o usuário para a tela de onboarding.
+  json.onboardingPending = json.onboardingCompletedAt == null;
   return json;
 }
 
@@ -233,6 +249,71 @@ async function setUserPassword(id, password, actorUserId, actorContext = {}) {
   return toSafeJson(user);
 }
 
+/**
+ * completeOnboarding — primeiro acesso do usuário criado por um administrador. Ação de
+ * SELF-SERVICE sem senha antiga: por isso só é permitida UMA vez, enquanto o onboarding está
+ * pendente (onboarding_completed_at IS NULL). A autorização self-only (req.auth.userId === :id)
+ * e o estado pendente são conferidos no controller/aqui; definir senha sem a senha antiga só é
+ * seguro no primeiro acesso — depois disso o caminho é /users/:id/set-password (com MFA) ou o
+ * fluxo de "esqueci a senha". Hash de senha igual ao de createUser/setUserPassword (bcrypt).
+ */
+async function completeOnboarding(id, { password, name, preferences } = {}, actorUserId, actorContext = {}) {
+  if (!password || password.length < 8) {
+    throw AppError.badRequest('A senha deve ter ao menos 8 caracteres.', 'USER_WEAK_PASSWORD');
+  }
+  const user = await getUser(id);
+  if (user.onboardingCompletedAt != null) {
+    throw AppError.conflict(
+      'O onboarding deste usuário já foi concluído.',
+      'ONBOARDING_ALREADY_COMPLETED'
+    );
+  }
+
+  user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  if (typeof name === 'string' && name.trim().length > 0) {
+    user.name = name.trim();
+  }
+  const prefs = sanitizePreferences(preferences);
+  if (prefs) {
+    user.preferences = { ...(user.preferences || {}), ...prefs };
+  }
+  user.onboardingCompletedAt = new Date();
+  user.updatedBy = actorUserId || null;
+  await user.save();
+
+  if (actorContext.groupId && actorContext.companyId) {
+    await registrarAuditoria({
+      groupId: actorContext.groupId,
+      companyId: actorContext.companyId,
+      actorUserId,
+      action: 'user.onboarding_complete',
+      entityType: 'User',
+      entityId: user.id,
+      reason: `Usuário "${user.name}" (${user.email}) concluiu o onboarding de primeiro acesso (senha e perfil definidos).`,
+    });
+  }
+
+  return toSafeJson(user);
+}
+
+/**
+ * updatePreferences — atualiza as preferências pessoais de interface do usuário (ex.: tema).
+ * Self-service, sem senha/MFA: é preferência de navegação, não dado sensível. A autorização
+ * self-only é conferida no controller. Faz merge (não apaga chaves não enviadas) e só aceita
+ * chaves/valores da lista-branca (sanitizePreferences).
+ */
+async function updatePreferences(id, preferences, actorUserId) {
+  const prefs = sanitizePreferences(preferences);
+  if (!prefs) {
+    throw AppError.badRequest('Nenhuma preferência válida foi informada.', 'USER_PREFERENCES_INVALID');
+  }
+  const user = await getUser(id);
+  user.preferences = { ...(user.preferences || {}), ...prefs };
+  user.updatedBy = actorUserId || null;
+  await user.save();
+  return toSafeJson(user);
+}
+
 module.exports = {
   createUser,
   listUsers,
@@ -240,6 +321,8 @@ module.exports = {
   getUserSafe,
   updateUser,
   setUserPassword,
+  completeOnboarding,
+  updatePreferences,
   deleteUser,
   revokeAllSessionsForUser,
   toSafeJson,

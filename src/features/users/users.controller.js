@@ -26,7 +26,7 @@ function canSeeUserDetails(req) {
 
 function toPublicUser(user) {
   const plain = typeof user?.toJSON === 'function' ? user.toJSON() : user;
-  return { id: plain.id, name: plain.name, status: plain.status, avatarUrl: plain.avatarUrl ?? null };
+  return { id: plain.id, name: plain.name, status: plain.status, avatarUrl: plain.avatarUrl ?? null, onboardingPending: plain.onboardingCompletedAt == null, preferences: plain.preferences || {} };
 }
 
 // Avatar: o próprio usuário (self) ou quem administra usuários (users:update) pode alterar.
@@ -88,6 +88,32 @@ const setPassword = catchAsync(async (req, res) => {
   return success(res, { data: user });
 });
 
+// Onboarding de primeiro acesso: só a PRÓPRIA conta (self-only). O service recusa se o
+// onboarding já estiver concluído (ONBOARDING_ALREADY_COMPLETED/409) — assim este endpoint não
+// vira um atalho de troca de senha sem a senha antiga depois do primeiro acesso.
+const completeOnboarding = catchAsync(async (req, res) => {
+  if (req.auth?.userId !== req.params.id) {
+    throw AppError.forbidden('Você só pode concluir o onboarding da sua própria conta.', 'ONBOARDING_FORBIDDEN');
+  }
+  const user = await usersService.completeOnboarding(
+    req.params.id,
+    { password: req.body?.password, name: req.body?.name, preferences: req.body?.preferences },
+    req.auth.userId,
+    { groupId: req.auth.groupId, companyId: req.auth.companyId }
+  );
+  return success(res, { data: user });
+});
+
+// PATCH /users/:id/preferences — o usuário atualiza as próprias preferências de interface (tema).
+// Self-only: ninguém muda a preferência pessoal de outro. Sem permissão/MFA (não é dado sensível).
+const updatePreferences = catchAsync(async (req, res) => {
+  if (req.auth?.userId !== req.params.id) {
+    throw AppError.forbidden('Você só pode alterar as preferências da sua própria conta.', 'PREFERENCES_FORBIDDEN');
+  }
+  const user = await usersService.updatePreferences(req.params.id, req.body?.preferences, req.auth.userId);
+  return success(res, { data: user });
+});
+
 const setAvatar = catchAsync(async (req, res) => {
   if (!canManageAvatar(req)) {
     throw AppError.forbidden('Você não tem permissão para alterar o avatar deste usuário.', 'AVATAR_FORBIDDEN');
@@ -113,4 +139,4 @@ const getProfile = catchAsync(async (req, res) => {
   return success(res, { data });
 });
 
-module.exports = { create, list, getOne, update, deactivate, remove, setPassword, setAvatar, removeAvatar, getProfile };
+module.exports = { create, list, getOne, update, deactivate, remove, setPassword, completeOnboarding, updatePreferences, setAvatar, removeAvatar, getProfile };

@@ -205,7 +205,7 @@ async function login({ email, password, companyId }, meta = {}) {
       // segurança a partir deste objeto cacheado no login, nunca refaz fetch depois. Resultado:
       // após qualquer login novo, "MFA não configurado" aparecia mesmo pra quem JÁ tinha MFA
       // habilitado, e clicar em "Configurar" gerava o erro confuso "MFA já está habilitado".
-      user: { id: user.id, name: user.name, email: user.email, mfaEnabled: Boolean(user.mfaEnabled) },
+      user: { id: user.id, name: user.name, email: user.email, mfaEnabled: Boolean(user.mfaEnabled), onboardingPending: user.onboardingCompletedAt == null, preferences: user.preferences || {} },
       groupId: claims.group_id,
       companyId: claims.company_id,
       roles: claims.roles,
@@ -395,7 +395,7 @@ async function switchCompany({ auth, companyId }, meta = {}) {
       accessToken,
       refreshToken,
       sessionId: session.id,
-      user: { id: user.id, name: user.name, email: user.email, mfaEnabled: Boolean(user.mfaEnabled) },
+      user: { id: user.id, name: user.name, email: user.email, mfaEnabled: Boolean(user.mfaEnabled), onboardingPending: user.onboardingCompletedAt == null, preferences: user.preferences || {} },
       groupId: claims.group_id,
       companyId: claims.company_id,
       roles: claims.roles,

@@ -29,6 +29,8 @@ async function getProfile(userId, { companyId }, transaction) {
     createdAt: user.createdAt || null,
     lastLoginAt: user.lastLoginAt || null,
     avatarUrl: user.avatarUrl || null,
+    onboardingPending: user.onboardingCompletedAt == null,
+    preferences: user.preferences || {},
     roles: access.roles.map((r) => ({ name: r.name })),
     permissions: access.permissions,
     company,
