@@ -10,7 +10,7 @@ name: Esteira do juridico
 # Banco: sempre o cluster descartavel (scripts/withDisposableDb.js). Relatorio e evidencias ficam fora do repositorio (runner.temp) e sao arquivados.
 on:
   push:
-    branches: [main, marco-6-e-7-homologado-nayara, marco-9]
+    branches: [main, marco-6-e-7-homologado-nayara, marco-10, marco-9]
     tags: ['jur-release-*']
   pull_request:
   workflow_dispatch:

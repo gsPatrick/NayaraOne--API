@@ -7,7 +7,7 @@ name: Esteira da NAY
 # O CI não faz push nem deploy.
 on:
   push:
-    branches: [main, marco-6-e-7-homologado-nayara, marco-9]
+    branches: [main, marco-6-e-7-homologado-nayara, marco-10, marco-9]
     paths: ['src/features/ai/**', 'test/ai/**', 'test/marco9/ia/**', 'migrations/**', 'scripts/ai-ci/**', 'scripts/ci-estagios-ai.sh', 'package.json']
   pull_request:
     paths: ['src/features/ai/**', 'test/ai/**', 'test/marco9/ia/**', 'migrations/**', 'scripts/ai-ci/**', 'scripts/ci-estagios-ai.sh', 'package.json']

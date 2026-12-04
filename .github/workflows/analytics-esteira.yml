@@ -8,7 +8,7 @@ name: Esteira do BI
 # Banco: sempre o cluster descartável (scripts/withDisposableDb.js), nunca o compartilhado. Segredos só em `secrets`, nunca no log.
 on:
   push:
-    branches: [main, marco-6-e-7-homologado-nayara, marco-9]
+    branches: [main, marco-6-e-7-homologado-nayara, marco-10, marco-9]
   pull_request:
   workflow_dispatch:
     inputs:

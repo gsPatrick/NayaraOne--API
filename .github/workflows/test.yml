@@ -13,9 +13,9 @@ name: CI
 # workflow correspondente. Adicionado o push/PR dessa branch também, sem remover `main`.
 on:
   push:
-    branches: [main, marco-6-e-7-homologado-nayara]
+    branches: [main, marco-6-e-7-homologado-nayara, marco-10]
   pull_request:
-    branches: [main, marco-6-e-7-homologado-nayara]
+    branches: [main, marco-6-e-7-homologado-nayara, marco-10]
   # Disparo manual (Actions > CI > Run workflow): reexecuta lint, migrations, seeds e a suíte
   # inteira no commit/branch escolhido, sem deploy. O deploy de produção só roda no disparo
   # manual se `deploy_production` for marcado (e ainda passa pela aprovação do environment).
@@ -572,7 +572,7 @@ jobs:
   # ambiente PRODUCAO continua exigindo aceite de todas as métricas.
   bi-promocao:
     needs: [bi-pipeline, deploy-dev]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/marco-6-e-7-homologado-nayara'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/marco-6-e-7-homologado-nayara' || github.ref == 'refs/heads/marco-10')
     runs-on: ubuntu-24.04
     environment: lab
     env:
@@ -604,7 +604,7 @@ jobs:
   # O endereço é secret do repositório. Sem ele o job registra o aviso e não inventa host.
   deploy-dev:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/marco-6-e-7-homologado-nayara'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/marco-6-e-7-homologado-nayara' || github.ref == 'refs/heads/marco-10')
     runs-on: ubuntu-24.04
     steps:
       - name: Disparar deploy da API no DEV
@@ -624,7 +624,7 @@ jobs:
   # o job termina verde com um aviso — nunca quebra o CI por falta de alvo.
   deploy-lab:
     needs: [test, deploy-dev]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/marco-6-e-7-homologado-nayara'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/marco-6-e-7-homologado-nayara' || github.ref == 'refs/heads/marco-10')
     runs-on: ubuntu-24.04
     environment: lab
     steps:

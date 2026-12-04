@@ -8,7 +8,7 @@ name: Esteira do Marco 3
 # production_approval só confere o portão e roda depois da aprovação do environment "marco3-aprovacao" (revisor obrigatório: o Patrick).
 on:
   push:
-    branches: [main, marco-6-e-7-homologado-nayara, marco-9]
+    branches: [main, marco-6-e-7-homologado-nayara, marco-10, marco-9]
     tags: ['m3-release-*']
   pull_request:
   workflow_dispatch:

@@ -6,7 +6,7 @@ name: Esteira do Marketing
 # (scripts/withDisposableDb.js), nunca o compartilhado, e relógio simulado nos testes. O CI NÃO faz deploy em produção. Endereços e credenciais de LAB ficam no cofre do CI (secrets).
 on:
   push:
-    branches: [main, marco-6-e-7-homologado-nayara, marco-9, 'entrega/**']
+    branches: [main, marco-6-e-7-homologado-nayara, marco-10, marco-9, 'entrega/**']
     tags: ['mkt-release-*']
   pull_request:
   workflow_dispatch:

@@ -6,7 +6,7 @@ name: Esteira das integracoes
 # O CI NÃO faz push nem deploy em produção: a etapa 13 só habilita o botão de aprovação que o Patrick usa. Endereços e credenciais de DEV e LAB ficam no cofre do CI (secrets), nunca no repositório.
 on:
   push:
-    branches: [main, marco-6-e-7-homologado-nayara, marco-9]
+    branches: [main, marco-6-e-7-homologado-nayara, marco-10, marco-9]
     tags: ['int-release-*']
   pull_request:
   workflow_dispatch:
