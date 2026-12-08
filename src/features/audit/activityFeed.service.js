@@ -48,6 +48,31 @@ const BUSINESS_ACTIONS = ['CREATE', 'UPDATE', 'DELETE', 'LOGIN', 'LOGOUT', 'STAT
 const BUSINESS_DOMAINS = ['crm', 'billing', 'finance', 'legal', 'contracts', 'people', 'properties', 'procurement', 'marketing', 'correspondent', 'inventory', 'condominium'];
 const NOISE_PATTERNS = ['%.view', '%.read', '%.list'];
 
+// Visualização de dado sensível (DLP): o rastro grava UMA linha por recurso (LGPD), então abrir uma lista
+// gera uma rajada. Na EXIBIÇÃO, colapsamos as visualizações seguidas do mesmo usuário em uma linha só com a
+// contagem (não apaga nada do audit_log; é só agrupamento de leitura). M45-RECONF DLP: "exibir uma vez".
+const DLP_VIEW_ACTIONS = new Set(['governance.dlp.view', 'governance.dlp.view.blocked']);
+
+function collapseDlpViews(rows) {
+  const out = [];
+  for (const row of rows) {
+    const prev = out[out.length - 1];
+    const isDlp = DLP_VIEW_ACTIONS.has(row.action);
+    if (isDlp && prev && prev.action === row.action && prev.userId === row.userId && prev._dlpCount) {
+      prev._dlpCount += 1; // mesma rajada do mesmo usuário: só conta, mantém a linha mais recente (prev)
+      continue;
+    }
+    if (isDlp) {
+      const clone = row.get ? row.get({ plain: true }) : { ...row };
+      clone._dlpCount = 1;
+      out.push(clone);
+      continue;
+    }
+    out.push(row);
+  }
+  return out;
+}
+
 async function listActivityFeed(transaction, { limit = 30, filters = {}, meaningful = true } = {}) {
   const where = {};
   if (filters.userId) where.userId = filters.userId;
@@ -75,12 +100,13 @@ async function listActivityFeed(transaction, { limit = 30, filters = {}, meaning
     ];
   }
 
-  const rows = await AuditLog.findAll({
+  const rawRows = await AuditLog.findAll({
     where,
     order: [['occurred_at', 'DESC']],
     limit: Math.min(Math.max(Number(limit) || 30, 1), 500),
     transaction,
   });
+  const rows = collapseDlpViews(rawRows);
 
   // Atores (usuários) em lote — nome e avatar
   const userIds = [...new Set(rows.map((r) => r.userId).filter(Boolean))];
@@ -99,16 +125,25 @@ async function listActivityFeed(transaction, { limit = 30, filters = {}, meaning
     namesByType.set(type, await resolveNamesByType(type, [...idSet], transaction));
   }
 
-  return rows.map((row) =>
-    buildActivity(row, {
-      actorName: row.userId ? actorNames.get(row.userId) : null,
+  return rows.map((row) => {
+    const actorName = row.userId ? actorNames.get(row.userId) : null;
+    const activity = buildActivity(row, {
+      actorName,
       actorAvatarUrl: row.userId ? actorAvatars.get(row.userId) || null : null,
       entityName:
         row.entityType && row.entityId && namesByType.has(row.entityType)
           ? namesByType.get(row.entityType).get(row.entityId) || null
           : null,
-    })
-  );
+    });
+    // Rajada de visualizações de dado sensível agrupada em uma linha (o audit_log segue completo).
+    if (row._dlpCount && row._dlpCount > 1) {
+      const nome = actorName || 'Alguém';
+      activity.title = `${nome} visualizou ${row._dlpCount} dados sensíveis`;
+      activity.detail = `${row._dlpCount} visualizações de dados sensíveis agrupadas (registro completo no log de auditoria).`;
+      activity.aggregatedCount = row._dlpCount;
+    }
+    return activity;
+  });
 }
 
 module.exports = { listActivityFeed };
